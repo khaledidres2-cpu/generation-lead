@@ -1,0 +1,91 @@
+# أداة توليد العملاء المحتملين — تخليص معاملات دبي
+
+أداة Lead Generation تسحب منشورات من مجموعات فيسبوك عبر **Apify**، تصنّفها بالقواعد
+(بدون أي AI أو تكلفة) لرصد **نية الشراء الحقيقية**، وتعرضها في لوحة متابعة واحدة.
+التواصل يتم عبر الرد على المنشور على نفس المنصة — لا جمع جماعي لأرقام أو إيميلات.
+
+## الميزات
+
+- 🔎 سحب بيانات من Apify عبر **webhook** تلقائي أو **مزامنة يدوية**.
+- 🧠 تصنيف بالقواعد (عربي + إنجليزي) إلى: `تأسيس_شركة`، `تجديد_اقامة`، `تأشيرة`، `استفسار_عام`، مع تصفية `ضجيج`.
+- 📊 درجة نية من 0 إلى 100 مع تلوين (أخضر فوق 70، أصفر فوق 40، رمادي أقل).
+- 🚫 منع التكرار تلقائيًا عبر `source_url` الفريد.
+- 🖥️ لوحة متابعة HTML واحدة (vanilla JS) — بدون أي build step.
+- 🔐 حماية اختيارية: سر للـ webhook + HTTP Basic Auth للوحة.
+- 🗄️ SQLite محليًا، PostgreSQL على الإنتاج — بنفس متغير `DATABASE_URL`.
+
+## التقنيات
+
+Python 3.11+ · FastAPI · SQLAlchemy · httpx (async) · يُنشر على Railway.
+
+## هيكل الملفات
+
+| الملف | الوصف |
+|------|-------|
+| `main.py` | تطبيق FastAPI الكامل (الموديل، الـ endpoints، لوحة المتابعة) |
+| `classifier.py` | دالة `classify(text)` للتصنيف بالقواعد |
+| `requirements.txt` | الاعتماديات |
+| `Procfile` | أمر تشغيل uvicorn على Railway |
+| `.env.example` | مثال متغيرات البيئة |
+
+## التشغيل المحلي
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env        # ثم ضع APIFY_TOKEN
+uvicorn main:app --reload
+```
+
+- اللوحة: <http://localhost:8000>
+- توثيق الـ API التفاعلي: <http://localhost:8000/docs>
+
+## التجربة الأولى (بدون webhook)
+
+شغّل Apify actor يدويًا، انسخ `defaultDatasetId` من الـ run، ثم:
+
+```bash
+curl -X POST http://localhost:8000/api/sync/DATASET_ID_HERE
+```
+
+## متغيرات البيئة
+
+| المتغير | إجباري | الوصف |
+|--------|:------:|-------|
+| `DATABASE_URL` | لا | الافتراضي SQLite. على الإنتاج ضع رابط PostgreSQL |
+| `APIFY_TOKEN` | نعم | توكن Apify API لجلب عناصر الـ dataset |
+| `WEBHOOK_SECRET` | لا | يحمي رابط الـ webhook عبر `?secret=...` |
+| `DASHBOARD_USER` | لا | اسم مستخدم اللوحة (Basic Auth) |
+| `DASHBOARD_PASS` | لا | كلمة مرور اللوحة (Basic Auth) |
+
+> إذا تُرك `DASHBOARD_USER`/`DASHBOARD_PASS` فارغين، اللوحة مفتوحة بدون تسجيل دخول.
+
+## الـ Endpoints
+
+| الطريقة | المسار | الوظيفة |
+|--------|--------|---------|
+| `POST` | `/webhooks/apify?secret=XXX` | استقبال webhook من Apify عند انتهاء run |
+| `POST` | `/api/sync/{dataset_id}` | مزامنة يدوية لنفس المنطق |
+| `GET` | `/api/leads?status=&intent=&min_score=` | قائمة العملاء مع فلاتر |
+| `PATCH` | `/api/leads/{id}` | تحديث الحالة `{"status": "..."}` |
+| `DELETE` | `/api/leads/{id}` | حذف عميل |
+| `GET` | `/healthz` | فحص الصحة |
+| `GET` | `/` | لوحة المتابعة |
+
+## النشر على Railway
+
+1. **New Project** → **Deploy from GitHub repo** → اختر هذا المستودع.
+2. أضف خدمة **PostgreSQL** (Add → Database → PostgreSQL).
+3. في **Variables** اضبط `DATABASE_URL` (انسخه من Postgres أو استخدم `${{Postgres.DATABASE_URL}}`) و `APIFY_TOKEN`، واختياريًا `WEBHOOK_SECRET` و `DASHBOARD_USER`/`DASHBOARD_PASS`.
+4. Railway يقرأ `Procfile` ويشغّل التطبيق تلقائيًا.
+
+اربط webhook في Apify على:
+
+```
+https://<app>.up.railway.app/webhooks/apify?secret=<WEBHOOK_SECRET>
+```
+
+## الخصوصية
+
+- لا تُخزَّن منشورات الضجيج إطلاقًا.
+- لا يُستخرج أي رقم هاتف أو إيميل بشكل جماعي.
+- يُحفظ فقط: رابط المنشور، نصّه، واسم/رابط الكاتب العام — بما يدعم الرد على نفس المنصة.
